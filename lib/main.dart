@@ -1,6 +1,8 @@
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   runApp(const RandomDateApp());
@@ -29,7 +31,10 @@ class RandomDatePage extends StatefulWidget {
 class _RandomDatePageState extends State<RandomDatePage> {
   DateTime _startDate = DateTime(2000, 1, 1);
   DateTime _endDate = DateTime(2030, 12, 31);
-  DateTime? _randomDate;
+  List<DateTime> _randomDates = [];
+  final TextEditingController _countController = TextEditingController(
+    text: '1',
+  );
   String _selectedPreset = 'Custom';
 
   final Set<int> _selectedWeekdays = {1, 2, 3, 4, 5, 6, 7};
@@ -45,12 +50,85 @@ class _RandomDatePageState extends State<RandomDatePage> {
     'Sun',
   ];
 
+  @override
+  void initState() {
+    super.initState();
+    _loadSettings();
+  }
+
+  Future<void> _loadSettings() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final start = DateTime.tryParse(prefs.getString('startDate') ?? '');
+      final end = DateTime.tryParse(prefs.getString('endDate') ?? '');
+      final weekdays = prefs
+          .getStringList('selectedWeekdays')
+          ?.map(int.tryParse)
+          .whereType<int>()
+          .where((day) => day >= 1 && day <= 7)
+          .toSet();
+      final preset = prefs.getString('selectedPreset');
+      final count = prefs.getString('dateCount');
+
+      if (!mounted) return;
+      setState(() {
+        if (start != null) _startDate = DateUtils.dateOnly(start);
+        if (end != null) _endDate = DateUtils.dateOnly(end);
+        if (_startDate.isAfter(_endDate)) {
+          _endDate = _startDate;
+        }
+        if (weekdays != null) {
+          _selectedWeekdays
+            ..clear()
+            ..addAll(weekdays);
+        }
+        if (preset != null &&
+            [
+              'Custom',
+              'This year',
+              'Next year',
+              'Last 30 days',
+            ].contains(preset)) {
+          _selectedPreset = preset;
+        }
+        if (count != null && int.tryParse(count) != null) {
+          _countController.text = count;
+        }
+      });
+    } catch (_) {
+      // Settings may be unavailable in tests or before the plugin initializes.
+    }
+  }
+
+  Future<void> _saveSettings() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final weekdays = _selectedWeekdays.toList()..sort();
+      await prefs.setString('startDate', _startDate.toIso8601String());
+      await prefs.setString('endDate', _endDate.toIso8601String());
+      await prefs.setString('selectedPreset', _selectedPreset);
+      await prefs.setStringList(
+        'selectedWeekdays',
+        weekdays.map((day) => day.toString()).toList(),
+      );
+      await prefs.setString('dateCount', _countController.text);
+    } catch (_) {
+      // Ignore settings errors so date generation remains usable.
+    }
+  }
+
+  @override
+  void dispose() {
+    _countController.dispose();
+    super.dispose();
+  }
+
   void _setPreset(String preset) {
     final today = DateUtils.dateOnly(DateTime.now());
 
     setState(() {
       _selectedPreset = preset;
-      _randomDate = null;
+      _randomDates = [];
 
       switch (preset) {
         case 'This year':
@@ -64,6 +142,7 @@ class _RandomDatePageState extends State<RandomDatePage> {
           _endDate = today;
       }
     });
+    _saveSettings();
   }
 
   Future<void> _chooseDate({required bool isStart}) async {
@@ -78,7 +157,7 @@ class _RandomDatePageState extends State<RandomDatePage> {
 
     setState(() {
       _selectedPreset = 'Custom';
-      _randomDate = null;
+      _randomDates = [];
 
       if (isStart) {
         _startDate = picked;
@@ -88,6 +167,7 @@ class _RandomDatePageState extends State<RandomDatePage> {
         if (_endDate.isBefore(_startDate)) _startDate = picked;
       }
     });
+    _saveSettings();
   }
 
   void _toggleWeekday(int weekday, bool selected) {
@@ -97,11 +177,21 @@ class _RandomDatePageState extends State<RandomDatePage> {
       } else {
         _selectedWeekdays.remove(weekday);
       }
-      _randomDate = null;
+      _randomDates = [];
     });
+    _saveSettings();
   }
 
   void _generateDate() {
+    final count = int.tryParse(_countController.text.trim());
+
+    if (count == null || count < 1) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Enter a quantity of at least 1.')),
+      );
+      return;
+    }
+
     if (_selectedWeekdays.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Select at least one weekday.')),
@@ -120,18 +210,30 @@ class _RandomDatePageState extends State<RandomDatePage> {
       date = date.add(const Duration(days: 1));
     }
 
-    if (candidates.isEmpty) {
+    if (candidates.length < count) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('No selected weekdays fall within this date range.'),
+        SnackBar(
+          content: Text(
+            'Only ${candidates.length} eligible dates are in this range.',
+          ),
         ),
       );
       return;
     }
 
+    candidates.shuffle(_random);
     setState(() {
-      _randomDate = candidates[_random.nextInt(candidates.length)];
+      _randomDates = candidates.take(count).toList();
     });
+  }
+
+  Future<void> _copyDates() async {
+    final text = _randomDates.map(_formatDate).join('\n');
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Dates copied to clipboard.')));
   }
 
   String _formatDate(DateTime date) =>
@@ -171,8 +273,9 @@ class _RandomDatePageState extends State<RandomDatePage> {
                         if (preset == 'Custom') {
                           setState(() {
                             _selectedPreset = 'Custom';
-                            _randomDate = null;
+                            _randomDates = [];
                           });
+                          _saveSettings();
                         } else {
                           _setPreset(preset);
                         }
@@ -211,20 +314,42 @@ class _RandomDatePageState extends State<RandomDatePage> {
                 ],
               ),
               const SizedBox(height: 20),
+              TextField(
+                controller: _countController,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Number of dates',
+                  border: OutlineInputBorder(),
+                ),
+                onChanged: (_) => _saveSettings(),
+              ),
+              const SizedBox(height: 16),
               FilledButton.icon(
                 onPressed: _generateDate,
                 icon: const Icon(Icons.shuffle),
                 label: const Text('Generate random date'),
               ),
               const SizedBox(height: 24),
-              if (_randomDate != null)
-                Semantics(
-                  liveRegion: true,
-                  child: Text(
-                    _formatDate(_randomDate!),
-                    style: Theme.of(context).textTheme.headlineMedium,
+              if (_randomDates.isNotEmpty) ...[
+                ..._randomDates.map(
+                  (date) => Semantics(
+                    liveRegion: true,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Text(
+                        _formatDate(date),
+                        style: Theme.of(context).textTheme.headlineSmall,
+                      ),
+                    ),
                   ),
                 ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: _copyDates,
+                  icon: const Icon(Icons.copy),
+                  label: const Text('Copy results'),
+                ),
+              ],
             ],
           ),
         ),
