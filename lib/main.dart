@@ -30,8 +30,30 @@ class _RandomDatePageState extends State<RandomDatePage> {
   DateTime _startDate = DateTime(2000, 1, 1);
   DateTime _endDate = DateTime(2030, 12, 31);
   DateTime? _randomDate;
+  String _selectedPreset = 'Custom';
 
   final Random _random = Random();
+
+  void _setPreset(String preset) {
+    final today = DateUtils.dateOnly(DateTime.now());
+
+    setState(() {
+      _selectedPreset = preset;
+      _randomDate = null;
+
+      switch (preset) {
+        case 'This year':
+          _startDate = DateTime(today.year);
+          _endDate = DateTime(today.year, 12, 31);
+        case 'Next year':
+          _startDate = DateTime(today.year + 1);
+          _endDate = DateTime(today.year + 1, 12, 31);
+        case 'Last 30 days':
+          _startDate = today.subtract(const Duration(days: 29));
+          _endDate = today;
+      }
+    });
+  }
 
   Future<void> _chooseDate({required bool isStart}) async {
     final picked = await showDatePicker(
@@ -44,6 +66,9 @@ class _RandomDatePageState extends State<RandomDatePage> {
     if (picked == null) return;
 
     setState(() {
+      _selectedPreset = 'Custom';
+      _randomDate = null;
+
       if (isStart) {
         _startDate = picked;
         if (_startDate.isAfter(_endDate)) _endDate = picked;
@@ -51,7 +76,6 @@ class _RandomDatePageState extends State<RandomDatePage> {
         _endDate = picked;
         if (_endDate.isBefore(_startDate)) _startDate = picked;
       }
-      _randomDate = null;
     });
   }
 
@@ -87,7 +111,34 @@ class _RandomDatePageState extends State<RandomDatePage> {
                 'Choose a date range',
                 style: Theme.of(context).textTheme.titleLarge,
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 12),
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 8,
+                children: [
+                  for (final preset in [
+                    'This year',
+                    'Next year',
+                    'Last 30 days',
+                    'Custom',
+                  ])
+                    ChoiceChip(
+                      label: Text(preset),
+                      selected: _selectedPreset == preset,
+                      onSelected: (_) {
+                        if (preset == 'Custom') {
+                          setState(() {
+                            _selectedPreset = 'Custom';
+                            _randomDate = null;
+                          });
+                        } else {
+                          _setPreset(preset);
+                        }
+                      },
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
               ListTile(
                 title: const Text('Start date'),
                 subtitle: Text(_formatDate(_startDate)),
