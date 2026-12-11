@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -32,6 +33,7 @@ class _RandomDatePageState extends State<RandomDatePage> {
   DateTime _startDate = DateTime(2000, 1, 1);
   DateTime _endDate = DateTime(2030, 12, 31);
   List<DateTime> _randomDates = [];
+  List<Map<String, dynamic>> _history = [];
   final TextEditingController _countController = TextEditingController(
     text: '1',
   );
@@ -69,6 +71,22 @@ class _RandomDatePageState extends State<RandomDatePage> {
           .toSet();
       final preset = prefs.getString('selectedPreset');
       final count = prefs.getString('dateCount');
+      List<Map<String, dynamic>>? loadedHistory;
+      final savedHistory = prefs.getString('generationHistory');
+      if (savedHistory != null) {
+        try {
+          final decoded = jsonDecode(savedHistory);
+          if (decoded is List) {
+            loadedHistory = decoded
+                .whereType<Map>()
+                .map((entry) => Map<String, dynamic>.from(entry))
+                .take(10)
+                .toList();
+          }
+        } catch (_) {
+          // Ignore malformed saved history.
+        }
+      }
 
       if (!mounted) return;
       setState(() {
@@ -94,6 +112,7 @@ class _RandomDatePageState extends State<RandomDatePage> {
         if (count != null && int.tryParse(count) != null) {
           _countController.text = count;
         }
+        if (loadedHistory != null) _history = loadedHistory;
       });
     } catch (_) {
       // Settings may be unavailable in tests or before the plugin initializes.
@@ -115,6 +134,47 @@ class _RandomDatePageState extends State<RandomDatePage> {
     } catch (_) {
       // Ignore settings errors so date generation remains usable.
     }
+  }
+
+  Future<void> _saveHistory() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('generationHistory', jsonEncode(_history));
+    } catch (_) {
+      // Keep the app usable if local storage is unavailable.
+    }
+  }
+
+  Future<void> _copyHistoryDates(List<String> dates) async {
+    await Clipboard.setData(ClipboardData(text: dates.join('\n')));
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Dates copied to clipboard.')));
+  }
+
+  Widget _historyCard(Map<String, dynamic> entry) {
+    final dates =
+        (entry['dates'] as List?)?.map((date) => date.toString()).toList() ??
+        <String>[];
+    final generatedAt = DateTime.tryParse(
+      entry['generatedAt']?.toString() ?? '',
+    );
+    final timeLabel = generatedAt == null
+        ? 'Time unavailable'
+        : generatedAt.toLocal().toString().substring(0, 16);
+
+    return Card(
+      child: ListTile(
+        title: Text('${dates.length} ${dates.length == 1 ? "date" : "dates"}'),
+        subtitle: Text(timeLabel),
+        trailing: IconButton(
+          tooltip: 'Copy this batch',
+          icon: const Icon(Icons.copy),
+          onPressed: dates.isEmpty ? null : () => _copyHistoryDates(dates),
+        ),
+      ),
+    );
   }
 
   @override
@@ -222,9 +282,16 @@ class _RandomDatePageState extends State<RandomDatePage> {
     }
 
     candidates.shuffle(_random);
+    final generated = candidates.take(count).toList();
     setState(() {
-      _randomDates = candidates.take(count).toList();
+      _randomDates = generated;
+      _history.insert(0, {
+        'generatedAt': DateTime.now().toIso8601String(),
+        'dates': generated.map(_formatDate).toList(),
+      });
+      if (_history.length > 10) _history.removeRange(10, _history.length);
     });
+    _saveHistory();
   }
 
   Future<void> _copyDates() async {
@@ -234,6 +301,11 @@ class _RandomDatePageState extends State<RandomDatePage> {
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(const SnackBar(content: Text('Dates copied to clipboard.')));
+  }
+
+  void _clearHistory() {
+    setState(_history.clear);
+    _saveHistory();
   }
 
   String _formatDate(DateTime date) =>
@@ -349,6 +421,24 @@ class _RandomDatePageState extends State<RandomDatePage> {
                   icon: const Icon(Icons.copy),
                   label: const Text('Copy results'),
                 ),
+              ],
+              if (_history.isNotEmpty) ...[
+                const SizedBox(height: 24),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Recent generations',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    TextButton.icon(
+                      onPressed: _clearHistory,
+                      icon: const Icon(Icons.delete_outline),
+                      label: const Text('Clear'),
+                    ),
+                  ],
+                ),
+                ..._history.map(_historyCard),
               ],
             ],
           ),
