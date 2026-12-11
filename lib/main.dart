@@ -38,6 +38,7 @@ class _RandomDatePageState extends State<RandomDatePage> {
     text: '1',
   );
   String _selectedPreset = 'Custom';
+  String _dateFormat = 'YYYY-MM-DD';
 
   final Set<int> _selectedWeekdays = {1, 2, 3, 4, 5, 6, 7};
   final Random _random = Random();
@@ -71,6 +72,7 @@ class _RandomDatePageState extends State<RandomDatePage> {
           .toSet();
       final preset = prefs.getString('selectedPreset');
       final count = prefs.getString('dateCount');
+      final savedDateFormat = prefs.getString('dateFormat');
       List<Map<String, dynamic>>? loadedHistory;
       final savedHistory = prefs.getString('generationHistory');
       if (savedHistory != null) {
@@ -113,6 +115,13 @@ class _RandomDatePageState extends State<RandomDatePage> {
           _countController.text = count;
         }
         if (loadedHistory != null) _history = loadedHistory;
+        if ([
+          'YYYY-MM-DD',
+          'DD/MM/YYYY',
+          'MM/DD/YYYY',
+        ].contains(savedDateFormat)) {
+          _dateFormat = savedDateFormat!;
+        }
       });
     } catch (_) {
       // Settings may be unavailable in tests or before the plugin initializes.
@@ -131,6 +140,7 @@ class _RandomDatePageState extends State<RandomDatePage> {
         weekdays.map((day) => day.toString()).toList(),
       );
       await prefs.setString('dateCount', _countController.text);
+      await prefs.setString('dateFormat', _dateFormat);
     } catch (_) {
       // Ignore settings errors so date generation remains usable.
     }
@@ -308,10 +318,17 @@ class _RandomDatePageState extends State<RandomDatePage> {
     _saveHistory();
   }
 
-  String _formatDate(DateTime date) =>
-      '${date.year.toString().padLeft(4, '0')}-'
-      '${date.month.toString().padLeft(2, '0')}-'
-      '${date.day.toString().padLeft(2, '0')}';
+  String _formatDate(DateTime date) {
+    final year = date.year.toString().padLeft(4, '0');
+    final month = date.month.toString().padLeft(2, '0');
+    final day = date.day.toString().padLeft(2, '0');
+
+    return switch (_dateFormat) {
+      'DD/MM/YYYY' => '$day/$month/$year',
+      'MM/DD/YYYY' => '$month/$day/$year',
+      _ => '$year-$month-$day',
+    };
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -367,6 +384,33 @@ class _RandomDatePageState extends State<RandomDatePage> {
                 subtitle: Text(_formatDate(_endDate)),
                 trailing: const Icon(Icons.calendar_month),
                 onTap: () => _chooseDate(isStart: false),
+              ),
+              const SizedBox(height: 16),
+              DropdownButtonFormField<String>(
+                initialValue: _dateFormat,
+                decoration: const InputDecoration(
+                  labelText: 'Date format',
+                  border: OutlineInputBorder(),
+                ),
+                items: const [
+                  DropdownMenuItem(
+                    value: 'YYYY-MM-DD',
+                    child: Text('YYYY-MM-DD (ISO)'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'DD/MM/YYYY',
+                    child: Text('DD/MM/YYYY'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'MM/DD/YYYY',
+                    child: Text('MM/DD/YYYY'),
+                  ),
+                ],
+                onChanged: (value) {
+                  if (value == null) return;
+                  setState(() => _dateFormat = value);
+                  _saveSettings();
+                },
               ),
               const SizedBox(height: 16),
               Text(
