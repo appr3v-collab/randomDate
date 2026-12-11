@@ -257,6 +257,16 @@ class _RandomDatePageState extends State<RandomDatePage> {
     _saveSettings();
   }
 
+  void _setWeekdayPreset(Set<int> weekdays) {
+    setState(() {
+      _selectedWeekdays
+        ..clear()
+        ..addAll(weekdays);
+      _randomDates = [];
+    });
+    _saveSettings();
+  }
+
   void _toggleWeekday(int weekday, bool selected) {
     setState(() {
       if (selected) {
@@ -467,6 +477,24 @@ class _RandomDatePageState extends State<RandomDatePage> {
               Text(
                 'Include weekdays',
                 style: Theme.of(context).textTheme.titleMedium,
+              ),
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 4,
+                children: [
+                  TextButton(
+                    onPressed: () => _setWeekdayPreset({1, 2, 3, 4, 5}),
+                    child: const Text('Weekdays'),
+                  ),
+                  TextButton(
+                    onPressed: () => _setWeekdayPreset({6, 7}),
+                    child: const Text('Weekends'),
+                  ),
+                  TextButton(
+                    onPressed: () => _setWeekdayPreset({1, 2, 3, 4, 5, 6, 7}),
+                    child: const Text('Every day'),
+                  ),
+                ],
               ),
               Wrap(
                 alignment: WrapAlignment.center,
