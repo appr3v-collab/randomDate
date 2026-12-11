@@ -41,6 +41,7 @@ class _RandomDatePageState extends State<RandomDatePage> {
   String _dateFormat = 'YYYY-MM-DD';
 
   final Set<int> _selectedWeekdays = {1, 2, 3, 4, 5, 6, 7};
+  final Set<String> _excludedDateKeys = {};
   final Random _random = Random();
 
   static const List<String> _weekdayNames = [
@@ -73,6 +74,7 @@ class _RandomDatePageState extends State<RandomDatePage> {
       final preset = prefs.getString('selectedPreset');
       final count = prefs.getString('dateCount');
       final savedDateFormat = prefs.getString('dateFormat');
+      final excludedDates = prefs.getStringList('excludedDates') ?? [];
       List<Map<String, dynamic>>? loadedHistory;
       final savedHistory = prefs.getString('generationHistory');
       if (savedHistory != null) {
@@ -115,6 +117,9 @@ class _RandomDatePageState extends State<RandomDatePage> {
           _countController.text = count;
         }
         if (loadedHistory != null) _history = loadedHistory;
+        _excludedDateKeys
+          ..clear()
+          ..addAll(excludedDates.where((key) => DateTime.tryParse(key) != null));
         if ([
           'YYYY-MM-DD',
           'DD/MM/YYYY',
@@ -141,6 +146,8 @@ class _RandomDatePageState extends State<RandomDatePage> {
       );
       await prefs.setString('dateCount', _countController.text);
       await prefs.setString('dateFormat', _dateFormat);
+      final excludedDates = _excludedDateKeys.toList()..sort();
+      await prefs.setStringList('excludedDates', excludedDates);
     } catch (_) {
       // Ignore settings errors so date generation remains usable.
     }
@@ -252,6 +259,34 @@ class _RandomDatePageState extends State<RandomDatePage> {
     _saveSettings();
   }
 
+  String _dateKey(DateTime date) =>
+      DateUtils.dateOnly(date).toIso8601String().split('T').first;
+
+  Future<void> _addExcludedDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _startDate,
+      firstDate: DateTime(1900),
+      lastDate: DateTime(2200),
+    );
+
+    if (picked == null) return;
+
+    setState(() {
+      _excludedDateKeys.add(_dateKey(picked));
+      _randomDates = [];
+    });
+    _saveSettings();
+  }
+
+  void _removeExcludedDate(String dateKey) {
+    setState(() {
+      _excludedDateKeys.remove(dateKey);
+      _randomDates = [];
+    });
+    _saveSettings();
+  }
+
   void _generateDate() {
     final count = int.tryParse(_countController.text.trim());
 
@@ -274,7 +309,8 @@ class _RandomDatePageState extends State<RandomDatePage> {
     final lastDate = DateUtils.dateOnly(_endDate);
 
     while (!date.isAfter(lastDate)) {
-      if (_selectedWeekdays.contains(date.weekday)) {
+      if (_selectedWeekdays.contains(date.weekday) &&
+          !_excludedDateKeys.contains(_dateKey(date))) {
         candidates.add(date);
       }
       date = date.add(const Duration(days: 1));
@@ -429,6 +465,32 @@ class _RandomDatePageState extends State<RandomDatePage> {
                     ),
                 ],
               ),
+              const SizedBox(height: 20),
+              const SizedBox(height: 16),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Exclude specific dates',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: _addExcludedDate,
+                icon: const Icon(Icons.event_busy),
+                label: const Text('Add date to exclude'),
+              ),
+              if (_excludedDateKeys.isNotEmpty)
+                Wrap(
+                  spacing: 8,
+                  children: (_excludedDateKeys.toList()..sort()).map((dateKey) {
+                    final excludedDate = DateTime.parse(dateKey);
+                    return InputChip(
+                      label: Text(_formatDate(excludedDate)),
+                      onDeleted: () => _removeExcludedDate(dateKey),
+                    );
+                  }).toList(),
+                ),
               const SizedBox(height: 20),
               TextField(
                 controller: _countController,
