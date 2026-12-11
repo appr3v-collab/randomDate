@@ -307,6 +307,22 @@ class _RandomDatePageState extends State<RandomDatePage> {
     _saveSettings();
   }
 
+  int _countEligibleDates() {
+    var count = 0;
+    var date = DateUtils.dateOnly(_startDate);
+    final lastDate = DateUtils.dateOnly(_endDate);
+
+    while (!date.isAfter(lastDate)) {
+      if (_selectedWeekdays.contains(date.weekday) &&
+          !_excludedDateKeys.contains(_dateKey(date))) {
+        count++;
+      }
+      date = date.add(const Duration(days: 1));
+    }
+
+    return count;
+  }
+
   void _generateDate() {
     final count = int.tryParse(_countController.text.trim());
 
@@ -535,6 +551,14 @@ class _RandomDatePageState extends State<RandomDatePage> {
                   }).toList(),
                 ),
               const SizedBox(height: 20),
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  'Eligible dates in range: ${_countEligibleDates()}',
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+              ),
+              const SizedBox(height: 8),
               TextField(
                 controller: _countController,
                 keyboardType: TextInputType.number,
