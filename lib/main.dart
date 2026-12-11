@@ -185,10 +185,20 @@ class _RandomDatePageState extends State<RandomDatePage> {
       child: ListTile(
         title: Text('${dates.length} ${dates.length == 1 ? "date" : "dates"}'),
         subtitle: Text(timeLabel),
-        trailing: IconButton(
-          tooltip: 'Copy this batch',
-          icon: const Icon(Icons.copy),
-          onPressed: dates.isEmpty ? null : () => _copyHistoryDates(dates),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton(
+              tooltip: 'Copy this batch',
+              icon: const Icon(Icons.copy),
+              onPressed: dates.isEmpty ? null : () => _copyHistoryDates(dates),
+            ),
+            IconButton(
+              tooltip: 'Delete this batch',
+              icon: const Icon(Icons.delete_outline),
+              onPressed: () => _deleteHistoryEntry(entry),
+            ),
+          ],
         ),
       ),
     );
@@ -347,6 +357,11 @@ class _RandomDatePageState extends State<RandomDatePage> {
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(const SnackBar(content: Text('Dates copied to clipboard.')));
+  }
+
+  void _deleteHistoryEntry(Map<String, dynamic> entry) {
+    setState(() => _history.remove(entry));
+    _saveHistory();
   }
 
   void _clearHistory() {
