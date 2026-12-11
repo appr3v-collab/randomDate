@@ -32,7 +32,18 @@ class _RandomDatePageState extends State<RandomDatePage> {
   DateTime? _randomDate;
   String _selectedPreset = 'Custom';
 
+  final Set<int> _selectedWeekdays = {1, 2, 3, 4, 5, 6, 7};
   final Random _random = Random();
+
+  static const List<String> _weekdayNames = [
+    'Mon',
+    'Tue',
+    'Wed',
+    'Thu',
+    'Fri',
+    'Sat',
+    'Sun',
+  ];
 
   void _setPreset(String preset) {
     final today = DateUtils.dateOnly(DateTime.now());
@@ -79,16 +90,47 @@ class _RandomDatePageState extends State<RandomDatePage> {
     });
   }
 
+  void _toggleWeekday(int weekday, bool selected) {
+    setState(() {
+      if (selected) {
+        _selectedWeekdays.add(weekday);
+      } else {
+        _selectedWeekdays.remove(weekday);
+      }
+      _randomDate = null;
+    });
+  }
+
   void _generateDate() {
-    final firstDay = DateUtils.dateOnly(_startDate).millisecondsSinceEpoch;
-    final lastDay = DateUtils.dateOnly(_endDate).millisecondsSinceEpoch;
-    final dayCount = (lastDay - firstDay) ~/ Duration.millisecondsPerDay + 1;
-    final offset = _random.nextInt(dayCount);
+    if (_selectedWeekdays.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Select at least one weekday.')),
+      );
+      return;
+    }
+
+    final candidates = <DateTime>[];
+    var date = DateUtils.dateOnly(_startDate);
+    final lastDate = DateUtils.dateOnly(_endDate);
+
+    while (!date.isAfter(lastDate)) {
+      if (_selectedWeekdays.contains(date.weekday)) {
+        candidates.add(date);
+      }
+      date = date.add(const Duration(days: 1));
+    }
+
+    if (candidates.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No selected weekdays fall within this date range.'),
+        ),
+      );
+      return;
+    }
 
     setState(() {
-      _randomDate = DateTime.fromMillisecondsSinceEpoch(
-        firstDay + offset * Duration.millisecondsPerDay,
-      );
+      _randomDate = candidates[_random.nextInt(candidates.length)];
     });
   }
 
@@ -151,7 +193,24 @@ class _RandomDatePageState extends State<RandomDatePage> {
                 trailing: const Icon(Icons.calendar_month),
                 onTap: () => _chooseDate(isStart: false),
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 16),
+              Text(
+                'Include weekdays',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 6,
+                children: [
+                  for (var i = 0; i < _weekdayNames.length; i++)
+                    FilterChip(
+                      label: Text(_weekdayNames[i]),
+                      selected: _selectedWeekdays.contains(i + 1),
+                      onSelected: (selected) => _toggleWeekday(i + 1, selected),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 20),
               FilledButton.icon(
                 onPressed: _generateDate,
                 icon: const Icon(Icons.shuffle),
